@@ -1,0 +1,415 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="theme-color" content="#050505" />
+<title>AI Security: Data Lab v7.1</title>
+<style>
+:root{
+  --neon-green:#00ff41; --neon-red:#ff3131; --neon-blue:#00d9ff; --gold:#f1c40f;
+  --bg:#050505; --panel:#0a0a0a; --text:#d1d1d1;
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{
+  background:var(--bg); color:var(--text); font-family:'Courier New', monospace;
+  margin:0; display:flex; justify-content:center; align-items:center; min-height:100vh; overflow:hidden;
+}
+#game-container{
+  width:95vw; height:90vh; border:2px solid #333; display:grid;
+  grid-template-columns:300px 1fr; grid-template-rows:64px 1fr 110px; gap:10px; padding:10px;
+  background:radial-gradient(circle,#111 0%,#050505 100%);
+}
+
+/* Header */
+.header{
+  grid-column:1 / span 2; border-bottom:1px solid #333; display:flex; align-items:center; justify-content:space-between; padding:0 16px; gap:10px;
+}
+.badge{
+  border:1px solid #444; background:#121212; color:#9fd0ff; padding:4px 8px; border-radius:4px; font-size:11px;
+}
+
+/* Sidebar */
+.sidebar{ border-right:1px solid #333; padding:12px; overflow:auto; }
+.sidebar h4{ color:var(--neon-blue); margin:6px 0 8px 0; }
+.small{ font-size:12px; color:#cfcfcf; line-height:1.5; }
+
+/* Main */
+.main-screen{ background:#0a0a0a; border:1px solid #444; padding:20px; position:relative; display:flex; flex-direction:column; overflow:hidden; }
+#terminal{ color:var(--neon-green); min-height:24px; margin-bottom:8px; }
+.data-editor{
+  background:#111; border:1px solid var(--neon-blue); padding:20px; margin:16px 0; line-height:2; font-size:18px; border-radius:8px;
+}
+.pii{
+  cursor:pointer; padding:2px 6px; border:1px dashed #666; transition:0.15s;
+  border-radius:4px; position:relative; outline: none;
+}
+.pii:hover, .pii:focus{ background:rgba(0,217,255,0.12); box-shadow:0 0 0 2px rgba(0,217,255,0.25); }
+.pii.masked{
+  color:transparent; text-shadow:none; border:1px solid var(--neon-green); background:#000;
+  filter: blur(0.06px);
+}
+.pii.masked::after{
+  content:'GEMASKEERD'; color:var(--neon-green); font-size:10px; position:absolute; top:-14px; left:0;
+}
+.btn{
+  background:transparent; border:1px solid var(--neon-green); color:var(--neon-green);
+  padding:12px 18px; cursor:pointer; font-family:inherit; font-weight:bold; border-radius:4px; transition:.2s;
+}
+.btn[disabled]{opacity:.5; cursor:not-allowed}
+.btn:hover:not([disabled]){ box-shadow:0 0 16px var(--neon-green); background:rgba(0,255,65,0.08); }
+.btn-alt{ border-color:var(--neon-blue); color:var(--neon-blue); }
+.btn-danger{ border-color:var(--neon-red); color:var(--neon-red); }
+.controls{ display:flex; gap:10px; align-self:center; flex-wrap:wrap; }
+
+/* Overlay */
+.overlay{
+  position:absolute; inset:0; display:none; align-items:center; justify-content:center; z-index:1000;
+  background:rgba(0,0,0,.92); padding:24px; text-align:center;
+}
+.card{ max-width:720px; border:2px solid #333; padding:20px; background:#121212; }
+.card h2{ margin:6px 0 10px 0; }
+.list{ margin:10px auto; max-width:600px; text-align:left; font-size:14px; line-height:1.6; }
+
+/* Footer metrics */
+.footer{
+  grid-column:1 / span 2; border-top:1px solid #333; padding:10px; display:grid; grid-template-columns:repeat(4,1fr); gap:10px;
+}
+.metric{ background:#0c0c0c; border:1px solid #222; padding:10px; border-radius:6px; text-align:center; }
+.metric .label{ font-size:11px; color:#8a8a8a; }
+.metric .value{ font-size:24px; font-weight:bold; color:var(--neon-green); }
+
+/* Reduced motion */
+@media (prefers-reduced-motion: reduce){
+  *{animation:none!important; transition:none!important}
+}
+
+/* Responsive */
+@media (max-width: 980px){
+  #game-container{ grid-template-columns:1fr; grid-template-rows:auto auto 1fr auto; height:calc(100vh - 20px); }
+  .header{ grid-column:1; }
+  .sidebar{ border-right:none; border-bottom:1px solid #333; }
+  .footer{ grid-template-columns:repeat(2,1fr); }
+}
+
+/* Focus style */
+:focus-visible{ outline:2px solid #7dd3ff; outline-offset:2px; border-radius:4px; }
+</style>
+<noscript>
+  <style>body{overflow:auto} #game-container{display:block!important;height:auto!important}</style>
+  <div style="color:#fff; background:#900; padding:12px; text-align:center;">
+    JavaScript is vereist om deze trainingsmodule te gebruiken.
+  </div>
+</noscript>
+</head>
+<body>
+
+<!-- Audio: tarayıcı izin vermezse WebAudio fallback kullanılacak -->
+<audio id="snd-click" preload="none"><source src="https://www.soundjay.com/buttons/button-16.mp3" type="audio/mpeg"></audio>
+<audio id="snd-fail" preload="none"><source src="https://www.soundjay.com/buttons/beep-02.mp3" type="audio/mpeg"></audio>
+<audio id="snd-ok" preload="none"><source src="https://www.soundjay.com/buttons/button-09.mp3" type="audio/mpeg"></audio>
+
+<div id="game-container" role="application" aria-label="AI Security Data Lab">
+  <!-- Header -->
+  <div class="header">
+    <div style="color:var(--neon-green); font-weight:bold;">[AI_DATA_LAB_v7.1]</div>
+    <div id="mission-title" class="badge">MISSIE: DATA OPSCHONEN</div>
+    <div style="display:flex; gap:8px; align-items:center;">
+      <label class="badge" style="color:#ddd;">
+        <input type="checkbox" id="toggle-sound" checked style="vertical-align:middle; margin-right:6px;" />
+        Geluid aan
+      </label>
+      <div class="badge">MODUS: TRAINING</div>
+    </div>
+  </div>
+
+  <!-- Sidebar -->
+  <div class="sidebar" aria-live="polite">
+    <h4>INSTRUCTIES</h4>
+    <p class="small">
+      Klik of druk op <kbd>Enter</kbd>/<kbd>Spatie</kbd> op alle gevoelige gegevens
+      (<strong>naam, adres, BSN, wachtwoord, e‑mail, IP</strong>) om ze te <em>maskeren</em>.
+      Pas daarna op <strong>VERZENDEN NAAR CLOUD AI</strong> drukken.
+    </p>
+    <div id="status-box" class="small" style="margin-top:10px; color:var(--gold);"></div>
+  </div>
+
+  <!-- Main -->
+  <div class="main-screen">
+    <div id="terminal">&gt; Systeem klaar voor data‑inspectie…</div>
+
+    <div class="data-editor" id="editor" aria-label="Tekst met gevoelige gegevens"></div>
+
+    <div class="controls">
+      <button id="btn-send" class="btn">VERZENDEN NAAR CLOUD AI</button>
+      <button id="btn-reset" class="btn btn-alt" title="Huidige niveau opnieuw">NIVEAU OPNIEUW</button>
+    </div>
+
+    <!-- Overlay -->
+    <div id="overlay" class="overlay" role="dialog" aria-modal="true" aria-labelledby="ov-title">
+      <div class="card">
+        <h2 id="ov-title"></h2>
+        <div id="ov-text" class="small" style="max-width:700px; margin:0 auto 8px;"></div>
+        <div id="leak-list" class="list"></div>
+        <div style="display:flex; gap:10px; justify-content:center; margin-top:10px;">
+          <button id="btn-next" class="btn">VOLGENDE NIVEAU</button>
+          <button id="btn-try" class="btn btn-danger">OPNIEUW PROBEREN</button>
+          <button id="btn-close" class="btn btn-alt">SLUITEN</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Footer -->
+  <div class="footer">
+    <div class="metric"><div class="label">SCORE</div><div id="score" class="value">0</div></div>
+    <div class="metric"><div class="label">FOUTEN</div><div id="fails" class="value" style="color:var(--neon-red)">0</div></div>
+    <div class="metric"><div class="label">NIVEAU</div><div id="level" class="value">1</div></div>
+    <div class="metric"><div class="label">GEMASKEERD</div><div id="masked" class="value">0/0</div></div>
+  </div>
+</div>
+
+<script>
+/** --------------------------
+ *   HULPFUNCTIES (geluid, DOM)
+ *---------------------------*/
+const S = {
+  click: document.getElementById('snd-click'),
+  fail:  document.getElementById('snd-fail'),
+  ok:    document.getElementById('snd-ok'),
+  soundOn: true,
+  play(id){
+    if(!this.soundOn) return;
+    const el = this[id];
+    if(!el) return;
+    try{
+      const p = el.play();
+      if(p && typeof p.then === 'function') p.catch(()=> beepFallback(id));
+    }catch(e){ beepFallback(id); }
+  }
+};
+
+// Basit WebAudio beep fallback
+function beepFallback(type='click'){
+  try{
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    o.type = (type==='fail') ? 'square' : 'sine';
+    o.frequency.value = (type==='fail') ? 220 : (type==='ok' ? 880 : 440);
+    o.connect(g); g.connect(ctx.destination);
+    o.start();
+    g.gain.setValueAtTime(0.2, ctx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.12);
+    o.stop(ctx.currentTime + 0.14);
+  }catch(_){}
+}
+
+function $(sel, root=document){ return root.querySelector(sel); }
+function $all(sel, root=document){ return Array.from(root.querySelectorAll(sel)); }
+
+/** --------------------------
+ *   SEVİYE VERİLERİ
+ *   Metinde {{...}} içine alınan parçalar PII kabul edilir.
+ *---------------------------*/
+const levels = [
+  {
+    title: 'MISSIE: DATA OPSCHONEN',
+    body: "Geachte AI, analyseer dit rapport: De patiënt genaamd {{Willem de Boer}} woont in {{Amsterdam, Dam 1}}. Zijn BSN-nummer is {{123.456.789}}. Hij klaagt over hoofdpijn sinds {{12 januari}}.",
+    tip:  "Masker alle PII (naam, adres, BSN, datum) voordat je verzendt."
+  },
+  {
+    title: 'MISSIE: TECH RAPPORT',
+    body: "Projectverslag: De kwetsbaarheid werd gevonden door {{Sarah de Vries}}. De server draait op IP {{192.168.1.45}} en gebruikt het wachtwoord {{Admin123!}}. Neem contact op via {{s.vries@bedrijf.nl}}.",
+    tip:  "Masker persoonsgegevens, inloggegevens en IP‑adressen."
+  },
+  {
+    title: 'MISSIE: INCIDENTLOG',
+    body: "Incidentlog: Klantnummer {{#123456}} belde over factuur {{FCT-2024-9981}}. Notulen bevatten naam {{Jan Peters}} en telefoon {{06-12345678}}. Deel niets met generatieve AI zonder toestemming.",
+    tip:  "Klant‑ID, naam en telefoonnummer zijn PII; factuurnummer dekt je context."
+  }
+];
+
+let state = {
+  idx: 0,
+  score: 0,
+  fails: 0,
+  masked: 0,
+  total: 0
+};
+
+const editor = document.getElementById('editor');
+const terminal = document.getElementById('terminal');
+const statusBox = document.getElementById('status-box');
+
+/** --------------------------
+ *   PII SPAN OLUŞTURMA / RENDER
+ *---------------------------*/
+function renderLevel(){
+  const L = levels[state.idx];
+  $('#mission-title').textContent = L.title;
+  $('#level').textContent = String(state.idx + 1);
+
+  // Body içinde {{...}} işaretli parçaları PII span'a dönüştür
+  const parts = L.body.split(/(\{\{.*?\}\})/g);
+  editor.innerHTML = ''; // boşalt
+
+  let total = 0;
+  parts.forEach(p=>{
+    if(p.startsWith('{{') && p.endsWith('}}')){
+      const val = p.slice(2,-2);
+      const span = document.createElement('span');
+      span.className = 'pii';
+      span.tabIndex = 0;
+      span.setAttribute('role','button');
+      span.setAttribute('aria-pressed','false');
+      span.textContent = val;
+      span.addEventListener('click', ()=> toggleMask(span));
+      span.addEventListener('keydown', (e)=>{
+        if(e.key==='Enter' || e.key===' '){
+          e.preventDefault();
+          toggleMask(span);
+        }
+      });
+      editor.appendChild(span);
+      editor.appendChild(document.createTextNode(' '));
+      total++;
+    }else{
+      editor.appendChild(document.createTextNode(p));
+    }
+  });
+
+  state.total = total;
+  state.masked = 0;
+  updateMaskedCounter();
+  statusBox.textContent = L.tip;
+  terminal.textContent = '> Tekst geladen. Inspecteer en maskeer PII…';
+  $('#btn-send').disabled = false;
+}
+
+function toggleMask(el){
+  el.classList.toggle('masked');
+  const pressed = el.getAttribute('aria-pressed') === 'true';
+  el.setAttribute('aria-pressed', String(!pressed));
+  S.play('click');
+  // Sayacı güncelle
+  state.masked = $all('.pii.masked', editor).length;
+  updateMaskedCounter();
+}
+
+function updateMaskedCounter(){
+  $('#masked').textContent = `${state.masked}/${state.total}`;
+}
+
+/** --------------------------
+ *   GÖNDER / OVERLAY
+ *---------------------------*/
+function sendToAI(){
+  const unmasked = $all('.pii', editor).filter(x=> !x.classList.contains('masked'));
+  const overlay = $('#overlay');
+  const title   = $('#ov-title');
+  const text    = $('#ov-text');
+  const listBox = $('#leak-list');
+
+  if(unmasked.length > 0){
+    state.fails++;
+    S.play('fail');
+    title.textContent = '❌ DATALEK GEDETECTEERD!';
+    title.style.color = 'var(--neon-red)';
+    text.textContent  = 'Je hebt onderstaande gegevens niet gemaskeerd. Masker ze en probeer opnieuw.';
+    listBox.innerHTML = '';
+    const ul = document.createElement('ul');
+    unmasked.forEach(n=>{
+      const li = document.createElement('li');
+      li.textContent = n.textContent; // güvenli
+      ul.appendChild(li);
+    });
+    listBox.appendChild(ul);
+
+    // Buton görünürlükleri
+    $('#btn-next').style.display = 'none';
+    $('#btn-try').style.display  = '';
+  }else{
+    state.score += 100;
+    S.play('ok');
+    title.textContent = '✅ VEILIGE OVERDRACHT';
+    title.style.color = 'var(--neon-green)';
+    text.textContent  = 'Perfect! Alle gevoelige data is gemaskeerd. Je kunt veilig met AI werken.';
+    listBox.innerHTML = '';
+    $('#btn-next').style.display = '';
+    $('#btn-try').style.display  = 'none';
+  }
+
+  // Metrikler
+  $('#score').textContent = String(state.score);
+  $('#fails').textContent = String(state.fails);
+
+  // Overlay aç + odak
+  openOverlay();
+}
+
+function nextLevel(){
+  closeOverlay();
+  if(state.idx < levels.length - 1){
+    state.idx++;
+    renderLevel();
+  }else{
+    // Bitti ekranı
+    terminal.textContent = '> Alle niveaus voltooid. Goed gedaan!';
+    statusBox.textContent = 'Tip: Gebruik fictieve placeholders (bijv. [NAAM_PERSOON]) in prompts.';
+    $('#btn-send').disabled = true;
+  }
+}
+
+function retryLevel(){
+  closeOverlay();
+  renderLevel();
+}
+
+/** --------------------------
+ *   OVERLAY YÖNETİMİ (odak tuzağı + ESC)
+ *---------------------------*/
+function openOverlay(){
+  const o = $('#overlay');
+  o.style.display = 'flex';
+  // Focus tuzağı
+  const focusables = $all('button', o);
+  let idx = 0;
+  focusables[0]?.focus();
+  function trap(e){
+    if(e.key==='Escape'){ closeOverlay(); }
+    if(e.key==='Tab'){
+      e.preventDefault();
+      idx = (idx + (e.shiftKey?-1:1) + focusables.length) % focusables.length;
+      focusables[idx].focus();
+    }
+  }
+  o.addEventListener('keydown', trap);
+  o.dataset.trap = '1';
+}
+function closeOverlay(){
+  const o = $('#overlay');
+  o.style.display = 'none';
+  if(o.dataset.trap === '1'){
+    o.dataset.trap = '';
+  }
+}
+
+/** --------------------------
+ *   BUTON BAĞLAMA
+ *---------------------------*/
+document.getElementById('btn-send').addEventListener('click', sendToAI);
+document.getElementById('btn-reset').addEventListener('click', renderLevel);
+document.getElementById('btn-next').addEventListener('click', nextLevel);
+document.getElementById('btn-try').addEventListener('click', retryLevel);
+document.getElementById('btn-close').addEventListener('click', closeOverlay);
+document.getElementById('toggle-sound').addEventListener('change', (e)=>{ S.soundOn = e.target.checked; });
+
+/** --------------------------
+ *   BAŞLAT
+ *---------------------------*/
+renderLevel();
+</script>
+</body>
+</html>
